@@ -49,6 +49,7 @@
           "speechRecognitionPermission": "Hearthstone needs speech recognition to turn speech into sign"
         }
       ],
+      "expo-asset",
       "expo-image",
       "expo-web-browser",
       "expo-video"

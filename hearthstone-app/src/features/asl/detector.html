@@ -1,0 +1,669 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <title>ASL Detector</title>
+    <style>
+      :root {
+        --bg: #0d1017;
+        --panel: #151b26;
+        --line: #263349;
+        --text: #e8eef7;
+        --muted: #7d8fa9;
+        --accent: #4da3ff;
+        --good: #3ddc97;
+        --warn: #ffb454;
+      }
+      * {
+        box-sizing: border-box;
+        -webkit-tap-highlight-color: transparent;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: var(--bg);
+        color: var(--text);
+        font-family: -apple-system, system-ui, "Segoe UI", Roboto, sans-serif;
+        overflow: hidden;
+      }
+      #app {
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+      }
+
+      #stage {
+        position: relative;
+        flex: 1 1 auto;
+        min-height: 0;
+        background: #000;
+        overflow: hidden;
+      }
+      #video,
+      #canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        transform: scaleX(-1);
+      }
+
+      #badge {
+        position: absolute;
+        top: 12px;
+        left: 12px;
+        right: 12px;
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        pointer-events: none;
+      }
+      .pill {
+        background: rgba(13, 16, 23, 0.72);
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        padding: 6px 12px;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--muted);
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+      }
+
+      #letter {
+        position: absolute;
+        bottom: 14px;
+        left: 14px;
+        min-width: 84px;
+        padding: 8px 14px 10px;
+        background: rgba(13, 16, 23, 0.78);
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+      }
+      #letterChar {
+        font-size: 44px;
+        line-height: 1;
+        font-weight: 800;
+        color: var(--accent);
+      }
+      #letterConf {
+        margin-top: 6px;
+        height: 4px;
+        border-radius: 2px;
+        background: var(--line);
+        overflow: hidden;
+      }
+      #letterConfBar {
+        height: 100%;
+        width: 0;
+        background: var(--accent);
+        transition: width 0.12s linear;
+      }
+
+      #overlay {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        padding: 32px;
+        background: var(--bg);
+        transition: opacity 0.3s;
+      }
+      #overlay.hidden {
+        opacity: 0;
+        pointer-events: none;
+      }
+      .spinner {
+        width: 34px;
+        height: 34px;
+        border-radius: 50%;
+        border: 3px solid var(--line);
+        border-top-color: var(--accent);
+        animation: spin 0.9s linear infinite;
+      }
+      #overlay.error .spinner {
+        display: none;
+      }
+      #overlay.error #overlayText {
+        color: var(--warn);
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      #overlayText {
+        color: var(--muted);
+        font-size: 14px;
+        line-height: 1.5;
+        max-width: 300px;
+      }
+
+      #panel {
+        flex: 0 0 auto;
+        background: var(--panel);
+        border-top: 1px solid var(--line);
+        padding: 14px 16px calc(14px + env(safe-area-inset-bottom));
+        border-radius: 22px 22px 0 0;
+        margin-top: -18px;
+        position: relative;
+        z-index: 2;
+      }
+      #transcript {
+        min-height: 54px;
+        max-height: 96px;
+        overflow-y: auto;
+        font-size: 24px;
+        font-weight: 600;
+        letter-spacing: 2px;
+        word-break: break-all;
+        white-space: pre-wrap;
+      }
+      #transcript.empty {
+        color: var(--muted);
+        font-size: 15px;
+        font-weight: 500;
+        letter-spacing: 0;
+      }
+
+      .row {
+        display: flex;
+        gap: 10px;
+        margin-top: 12px;
+      }
+      button {
+        flex: 1;
+        appearance: none;
+        border: 1px solid var(--line);
+        background: #1b2433;
+        color: var(--text);
+        font: inherit;
+        font-size: 14px;
+        font-weight: 600;
+        padding: 12px 8px;
+        border-radius: 14px;
+      }
+      button:active {
+        transform: scale(0.97);
+        background: #222d40;
+      }
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #05101f;
+      }
+      button.icon {
+        flex: 0 0 auto;
+        padding: 12px 16px;
+      }
+
+      #settings {
+        display: none;
+        margin-top: 12px;
+        padding-top: 12px;
+        border-top: 1px solid var(--line);
+      }
+      #settings.open {
+        display: block;
+      }
+      .setting {
+        margin-bottom: 10px;
+      }
+      .setting .head {
+        display: flex;
+        justify-content: space-between;
+        font-size: 13px;
+        color: var(--muted);
+        margin-bottom: 6px;
+      }
+      .setting .head b {
+        color: var(--text);
+      }
+      input[type="range"] {
+        width: 100%;
+        accent-color: var(--accent);
+      }
+      .hint {
+        font-size: 12px;
+        color: var(--muted);
+        line-height: 1.4;
+      }
+      #transcript .space {
+        color: var(--accent);
+        opacity: 0.55;
+      }
+      .cursor {
+        display: inline-block;
+        width: 2px;
+        height: 1.1em;
+        margin-left: 1px;
+        vertical-align: text-bottom;
+        background: var(--accent);
+        animation: blink 1s steps(1) infinite;
+      }
+      #transcript.empty .cursor {
+        margin-right: 4px;
+      }
+      @keyframes blink {
+        50% {
+          opacity: 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <div id="stage">
+        <video id="video" autoplay muted playsinline></video>
+        <canvas id="canvas"></canvas>
+        <div id="badge"><span class="pill" id="status">Starting…</span></div>
+        <div id="letter">
+          <div id="letterChar">–</div>
+          <div id="letterConf"><div id="letterConfBar"></div></div>
+        </div>
+        <div id="overlay">
+          <div class="spinner"></div>
+          <div id="overlayText">Loading model…</div>
+        </div>
+      </div>
+
+      <div id="panel">
+        <div id="transcript" class="empty">Sign letters to start spelling…</div>
+        <div class="row">
+          <button class="primary" id="speak" type="button">Speak</button>
+          <button id="back" type="button">⌫ Delete</button>
+          <button id="clear" type="button">Clear</button>
+          <button class="icon" id="gear" type="button" aria-label="Settings">
+            ⚙︎
+          </button>
+        </div>
+        <div id="settings">
+          <div class="setting">
+            <div class="head">
+              <span>Letter hold (frames)</span
+              ><b id="firstLetterFramesVal">5</b>
+            </div>
+            <input
+              type="range"
+              id="firstLetterFrames"
+              min="1"
+              max="30"
+              value="5"
+            />
+          </div>
+          <div class="setting">
+            <div class="head">
+              <span>Double-letter gap (frames)</span
+              ><b id="doubleLetterFramesVal">60</b>
+            </div>
+            <input
+              type="range"
+              id="doubleLetterFrames"
+              min="5"
+              max="120"
+              value="60"
+            />
+          </div>
+          <div class="hint">
+            Lower hold = faster but twitchier. Raise the double-letter gap if
+            repeated letters (LL, EE) are missed.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.15.0/dist/tf.min.js"></script>
+    <script
+      src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js"
+      crossorigin="anonymous"
+    ></script>
+    <script
+      src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"
+      crossorigin="anonymous"
+    ></script>
+    <script>
+      (function () {
+        var CLASS_NAMES = [
+          "A",
+          "B",
+          "C",
+          "D",
+          "E",
+          "F",
+          "G",
+          "H",
+          "I",
+          "J",
+          "K",
+          "L",
+          "M",
+          "N",
+          "O",
+          "P",
+          "Q",
+          "R",
+          "S",
+          "T",
+          "U",
+          "V",
+          "W",
+          "X",
+          "Y",
+          "Z",
+          "del",
+          "nothing",
+          "space",
+        ];
+
+        var firstLetterFrames = 5,
+          doubleLetterFrames = 60;
+        var model = null,
+          labelBuffer = [],
+          lastSpoken = null,
+          transcript = "";
+
+        var $ = function (id) {
+          return document.getElementById(id);
+        };
+        var videoEl = $("video"),
+          canvasEl = $("canvas"),
+          ctx = canvasEl.getContext("2d");
+
+        function send(msg) {
+          if (window.ReactNativeWebView)
+            window.ReactNativeWebView.postMessage(JSON.stringify(msg));
+        }
+        function setOverlay(text, isError) {
+          $("overlayText").textContent = text;
+          $("overlay").className = isError ? "error" : "";
+        }
+        function fail(text) {
+          setOverlay(text, true);
+          setStatus("Error", false);
+          send({ type: "error", message: text });
+        }
+
+        function renderTranscript() {
+          var el = $("transcript");
+          var cursor = document.createElement("span");
+          cursor.className = "cursor";
+          el.textContent = "";
+          el.className = transcript ? "" : "empty";
+          transcript.split("").forEach(function (ch) {
+            if (ch !== " ") {
+              el.appendChild(document.createTextNode(ch));
+              return;
+            }
+            var mark = document.createElement("span");
+            mark.className = "space";
+            mark.textContent = "␣";
+            el.appendChild(mark);
+          });
+          el.appendChild(cursor);
+          if (!transcript) {
+            el.appendChild(document.createTextNode("Sign letters to start spelling…"));
+          }
+          el.scrollTop = el.scrollHeight;
+        }
+        function emitLetter(label) {
+          if (label === "del") transcript = transcript.slice(0, -1);
+          else if (label === "space") transcript += " ";
+          else if (label !== "nothing") transcript += label;
+          renderTranscript();
+        }
+
+        function detectionIndices() {
+          var d = Math.max(doubleLetterFrames, firstLetterFrames + 1);
+          return {
+            singleLowerIdx: d - firstLetterFrames,
+            doubleIdx: d,
+            upperIdx: d + 1,
+          };
+        }
+        function uniqueCount(arr) {
+          return new Set(arr).size;
+        }
+        function processLabel(label) {
+          var i = detectionIndices();
+          labelBuffer.push(label);
+          if (labelBuffer.length > i.upperIdx) labelBuffer.shift();
+          if (labelBuffer.length < i.upperIdx) return;
+
+          var tailUnique =
+            uniqueCount(labelBuffer.slice(i.singleLowerIdx)) === 1;
+          var fullUnique = uniqueCount(labelBuffer.slice(1)) === 1;
+          var detected = labelBuffer[i.doubleIdx];
+
+          if (
+            tailUnique &&
+            labelBuffer[i.singleLowerIdx] !== labelBuffer[i.singleLowerIdx - 1]
+          ) {
+            if (lastSpoken !== detected) {
+              emitLetter(detected);
+              lastSpoken = detected;
+            }
+          } else if (fullUnique && labelBuffer[1] !== labelBuffer[0]) {
+            emitLetter(detected);
+            lastSpoken = detected;
+          }
+        }
+        function resetBuffer() {
+          labelBuffer = [];
+          lastSpoken = null;
+        }
+
+        function normaliseLandmarks(landmarks) {
+          var pts = landmarks.map(function (p) {
+            return [p.x, p.y, p.z];
+          });
+          var ref = pts[0];
+          pts = pts
+            .map(function (p) {
+              return [p[0] - ref[0], p[1] - ref[1], p[2] - ref[2]];
+            })
+            .slice(1);
+          var scale =
+            Math.max.apply(
+              null,
+              pts.map(function (p) {
+                return Math.hypot(p[0], p[1], p[2]);
+              }),
+            ) + 1e-6;
+          return pts.map(function (p) {
+            return [p[0] / scale, p[1] / scale, p[2] / scale];
+          });
+        }
+        function predict(pts) {
+          return tf.tidy(function () {
+            var arr = model
+              .predict(tf.tensor([pts], [1, 20, 3], "float32"))
+              .dataSync();
+            var idx = 0;
+            for (var k = 1; k < arr.length; k++) if (arr[k] > arr[idx]) idx = k;
+            return { label: CLASS_NAMES[idx], confidence: arr[idx] };
+          });
+        }
+
+        function b64ToBuffer(b64) {
+          var bin = atob(b64),
+            n = bin.length,
+            bytes = new Uint8Array(n);
+          for (var k = 0; k < n; k++) bytes[k] = bin.charCodeAt(k);
+          return bytes.buffer;
+        }
+
+        window.__loadModel = async function (manifest, weightsB64) {
+          try {
+            setOverlay("Loading model…");
+            if (!window.tf)
+              throw new Error(
+                "TensorFlow.js failed to load — check your internet connection.",
+              );
+            model = await tf.loadGraphModel(
+              tf.io.fromMemory({
+                modelTopology: manifest.modelTopology,
+                weightSpecs: manifest.weightsManifest[0].weights,
+                weightData: b64ToBuffer(weightsB64),
+                format: manifest.format,
+                generatedBy: manifest.generatedBy,
+                convertedBy: manifest.convertedBy,
+                signature: manifest.signature,
+              }),
+            );
+            setOverlay("Starting camera…");
+            await startCamera();
+          } catch (e) {
+            fail(
+              "Couldn't start the detector: " +
+                (e && e.message ? e.message : e),
+            );
+          }
+        };
+
+        var hands = null,
+          busy = false;
+
+        async function startCamera() {
+          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            throw new Error("Camera isn't available in this WebView.");
+          }
+          var request = navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: "user",
+              width: { ideal: 640 },
+              height: { ideal: 480 },
+            },
+            audio: false,
+          });
+          var timeout = new Promise(function (_, reject) {
+            setTimeout(function () {
+              reject(
+                new Error(
+                  "The camera didn't respond. Close and reopen this screen.",
+                ),
+              );
+            }, 15000);
+          });
+          var stream;
+          try {
+            stream = await Promise.race([request, timeout]);
+          } catch (e) {
+            if (e.name === "NotAllowedError")
+              throw new Error(
+                "Camera permission was denied. Enable it in Settings and reopen this screen.",
+              );
+            throw e;
+          }
+          videoEl.srcObject = stream;
+          await videoEl.play();
+
+          hands = new Hands({
+            locateFile: function (f) {
+              return (
+                "https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/" +
+                f
+              );
+            },
+          });
+          hands.setOptions({
+            maxNumHands: 1,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.6,
+            minTrackingConfidence: 0.5,
+          });
+          hands.onResults(onResults);
+
+          setOverlay("Warming up hand tracking…");
+          await hands.send({ image: videoEl });
+          $("overlay").className = "hidden";
+          send({ type: "ready" });
+          loop();
+        }
+
+        async function loop() {
+          if (!busy && videoEl.readyState >= 2) {
+            busy = true;
+            try {
+              await hands.send({ image: videoEl });
+            } catch (e) {
+              console.error(e);
+            }
+            busy = false;
+          }
+          requestAnimationFrame(loop);
+        }
+
+        function onResults(results) {
+          canvasEl.width = videoEl.videoWidth;
+          canvasEl.height = videoEl.videoHeight;
+          ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
+
+          if (results.multiHandLandmarks && results.multiHandLandmarks.length) {
+            var lm = results.multiHandLandmarks[0];
+            drawConnectors(ctx, lm, HAND_CONNECTIONS, {
+              color: "#4da3ff",
+              lineWidth: 3,
+            });
+            drawLandmarks(ctx, lm, {
+              color: "#ffffff",
+              fillColor: "#4da3ff",
+              lineWidth: 1,
+              radius: 4,
+            });
+
+            var r = predict(normaliseLandmarks(lm));
+            $("letterChar").textContent = r.label === "nothing" ? "–" : r.label;
+            $("letterConfBar").style.width =
+              (r.confidence * 100).toFixed(0) + "%";
+            processLabel(r.label);
+          } else {
+            $("letterChar").textContent = "–";
+            $("letterConfBar").style.width = "0";
+          }
+        }
+
+        function syncParams() {
+          firstLetterFrames = Number($("firstLetterFrames").value);
+          doubleLetterFrames = Number($("doubleLetterFrames").value);
+          $("firstLetterFramesVal").textContent = firstLetterFrames;
+          $("doubleLetterFramesVal").textContent = doubleLetterFrames;
+          resetBuffer();
+        }
+        $("firstLetterFrames").addEventListener("input", syncParams);
+        $("doubleLetterFrames").addEventListener("input", syncParams);
+        $("speak").addEventListener("click", function () {
+          if (transcript.trim()) send({ type: "speak", text: transcript });
+        });
+        $("back").addEventListener("click", function () {
+          transcript = transcript.slice(0, -1);
+          resetBuffer();
+          renderTranscript();
+        });
+        $("clear").addEventListener("click", function () {
+          transcript = "";
+          resetBuffer();
+          renderTranscript();
+        });
+        $("gear").addEventListener("click", function () {
+          $("settings").classList.toggle("open");
+        });
+        syncParams();
+        renderTranscript();
+
+        send({ type: "page-loaded" });
+      })();
+    </script>
+  </body>
+</html>
